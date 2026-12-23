@@ -9,41 +9,52 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
 
-      - name: Extract ZIP
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract project ZIP
         run: |
+          rm -rf extracted_src
           mkdir -p extracted_src
           unzip -o Gh3ssanJAB_Android_APK_Project.zip -d extracted_src
-          PROJ_DIR=$(find extracted_src -name "settings.gradle.kts" -o -name "settings.gradle" | head -n 1 | xargs dirname)
+          PROJ_DIR=$(find extracted_src -maxdepth 3 -name "build.gradle*" -o -name "settings.gradle*" | head -n 1 | xargs -r dirname)
+          if [ -z "$PROJ_DIR" ]; then
+            PROJ_DIR="extracted_src"
+          fi
           echo "PROJ_DIR=$PROJ_DIR" >> "$GITHUB_ENV"
+          echo "Using project directory: $PROJ_DIR"
 
-      - uses: actions/setup-java@v4
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Setup Android SDK & licenses
         run: |
-          export ANDROID_HOME=${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}
+          export ANDROID_HOME=${ANDROID_SDK_ROOT:-$ANDROID_HOME}
           mkdir -p "$ANDROID_HOME/licenses"
-          echo -e "\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5exp56f5e\n24333f8a63b6825ea9c5514f83c2829b004d1fee" > "$ANDROID_HOME/licenses/android-sdk-license" || true
+          echo -e "\n8933bad161af4178b1185d1a37fb635669ca2d58" > "$ANDROID_HOME/licenses/android-sdk-license"
           yes | sdkmanager --licenses > /dev/null 2>&1 || true
 
       - name: Build APK
         run: |
           cd "$PROJ_DIR"
+          ls -la
           if [ -f ./gradlew ]; then
             chmod +x ./gradlew
             ./gradlew assembleDebug --stacktrace
           else
-            echo "gradlew missing inside ZIP"
-            exit 1
+            echo "gradlew missing inside ZIP - trying system gradle"
+            sudo apt-get update -y && sudo apt-get install -y gradle
+            gradle assembleDebug --stacktrace
           fi
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
         with:
           name: Gh3ssanJAB-debug-apk
-          path: "**/build/outputs/apk/debug/*.apk"
+          path: "**/build/outputs/apk/**/*.apk"
+          if-no-files-found: error
