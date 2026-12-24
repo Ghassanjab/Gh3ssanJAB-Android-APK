@@ -1,28 +1,24 @@
-name: Build Android APK
+name: Build Gh3ssan J AB APK
 
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
+    branches: [ main, master ]
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract project ZIP
+      - name: Extract ZIP
         run: |
           rm -rf extracted_src && mkdir -p extracted_src
-          unzip -o Gh3ssanJAB_Android_APK_Project.zip -d extracted_src
-          echo "=== ZIP tree ==="
-          find extracted_src -maxdepth 4
-          PROJ_DIR=$(find extracted_src -maxdepth 4 -type f \( -name "settings.gradle" -o -name "settings.gradle.kts" -o -name "build.gradle" -o -name "build.gradle.kts" \) | head -n 1 | xargs -r dirname)
+          unzip -o Gh3ssanJAB_Android_APK_Project.zip -x ".github/*" -d extracted_src
+          PROJ_DIR=$(find extracted_src -maxdepth 4 -type f \( -name "settings.gradle.kts" -o -name "settings.gradle" \) | sort | head -n 1 | xargs -r dirname)
           if [ -z "$PROJ_DIR" ]; then
-            echo "ERROR: No Gradle project files found inside Gh3ssanJAB_Android_APK_Project.zip"
+            echo "ERROR: settings.gradle.kts not found"
             exit 1
           fi
           echo "PROJ_DIR=$PROJ_DIR" >> "$GITHUB_ENV"
@@ -32,42 +28,23 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: '17'
 
-      - name: Setup Android SDK & licenses
-        run: |
-          export ANDROID_HOME=${ANDROID_SDK_ROOT:-$ANDROID_HOME}
-          mkdir -p "$ANDROID_HOME/licenses"
-          printf "\n8933bad161af4178b1185d1a37fb635669ca2d58\n" > "$ANDROID_HOME/licenses/android-sdk-license"
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
 
       - name: Build APK
-        run: |
-          cd "$PROJ_DIR"
-          ls -la
-          if [ -f ./gradlew ]; then
-            chmod +x ./gradlew
-            ./gradlew assembleDebug --stacktrace --no-daemon
-          else
-            echo "gradlew missing inside ZIP - checking Gradle installation"
-            if ! command -v gradle >/dev/null 2>&1; then
-              sudo apt-get update -y && sudo apt-get install -y gradle
-            fi
-            gradle --version
-            if [ ! -f gradle/wrapper/gradle-wrapper.properties ]; then
-              gradle wrapper --gradle-version 8.7 --distribution-type bin --no-daemon || true
-            fi
-            if [ -f ./gradlew ]; then
-              chmod +x ./gradlew
-              ./gradlew assembleDebug --stacktrace --no-daemon
-            else
-              gradle assembleDebug --stacktrace --no-daemon
-            fi
-          fi
+        working-directory: ${{ env.PROJ_DIR }}
+        run: gradle assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: Gh3ssanJAB-debug-apk
-          path: "**/build/outputs/apk/**/*.apk"
-          if-no-files-found: error
+          path: ${{ env.PROJ_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
